@@ -12,6 +12,8 @@ import {
     LogOut,
     Bell,
     Sunrise,
+    Flag,
+    Settings,
 } from "lucide-react";
 
 const FILTERS = [
@@ -24,10 +26,11 @@ const FILTERS = [
     { id: "goal", label: "Goals", icon: Target },
     { id: "task", label: "Tasks", icon: CheckSquare },
     { id: "habit", label: "Habits", icon: Repeat },
+    { id: "holiday", label: "Holidays (IN)", icon: Flag },
     { id: "custom", label: "Custom", icon: Sparkles },
 ];
 
-export default function Sidebar({ filter, setFilter, counts, user }) {
+export default function Sidebar({ filter, setFilter, counts, user, onOpenSettings }) {
     const { logout } = useAuth();
     return (
         <aside className="hidden lg:flex flex-col w-60 border-r border-zinc-900 bg-[#0a0a0c] min-h-screen sticky top-0">
@@ -77,6 +80,13 @@ export default function Sidebar({ filter, setFilter, counts, user }) {
             </nav>
 
             <div className="border-t border-zinc-900 p-4">
+                <button
+                    onClick={onOpenSettings}
+                    data-testid="sidebar-settings-button"
+                    className="w-full text-xs text-zinc-400 hover:text-rust transition flex items-center gap-2 px-2 py-2 border border-zinc-900 rounded-sm font-mono mb-3"
+                >
+                    <Settings className="w-3 h-3" /> settings · feedback · invite
+                </button>
                 <div className="flex items-center gap-3 mb-3">
                     <div className="w-8 h-8 rounded-full bg-zinc-800 grid place-items-center font-mono text-xs">
                         {user?.name?.[0]?.toUpperCase() || "U"}

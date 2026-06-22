@@ -26,6 +26,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from starlette.middleware.cors import CORSMiddleware
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage
+from holidays import INDIAN_HOLIDAYS_2026, TIMEZONES
 
 # ============ Config ============
 JWT_ALGORITHM = "HS256"
@@ -35,6 +36,7 @@ FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
 CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "*").split(",")
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "onboarding@resend.dev")
+FEEDBACK_TO_EMAIL = os.environ.get("FEEDBACK_TO_EMAIL", "rangeshmishra9@gmail.com")
 if RESEND_API_KEY:
     resend.api_key = RESEND_API_KEY
 
@@ -167,6 +169,20 @@ class AIParseRequest(BaseModel):
     text: str
 
 
+class TimezoneUpdate(BaseModel):
+    timezone: str
+
+
+class FeedbackRequest(BaseModel):
+    message: str = Field(min_length=4, max_length=4000)
+    reply_email: Optional[EmailStr] = None
+
+
+class InviteRequest(BaseModel):
+    friend_email: EmailStr
+    birthday_iso: Optional[str] = None  # if user wants to share their own bday
+
+
 # ============ App ============
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -249,6 +265,103 @@ async def logout(response: Response):
 @api.get("/auth/me", response_model=UserOut)
 async def me(user: dict = Depends(get_current_user)):
     return UserOut(id=user["id"], email=user["email"], name=user["name"])
+
+
+@api.get("/users/me/timezone")
+async def get_my_timezone(user: dict = Depends(get_current_user)):
+    full = await db.users.find_one({"_id": ObjectId(user["id"])})
+    return {"timezone": (full or {}).get("timezone", "UTC")}
+
+
+@api.patch("/users/me/timezone")
+async def set_my_timezone(body: TimezoneUpdate, user: dict = Depends(get_current_user)):
+    valid = {t["id"] for t in TIMEZONES}
+    if body.timezone not in valid:
+        raise HTTPException(status_code=400, detail="Unsupported timezone")
+    await db.users.update_one(
+        {"_id": ObjectId(user["id"])}, {"$set": {"timezone": body.timezone}}
+    )
+    return {"timezone": body.timezone}
+
+
+@api.get("/timezones")
+async def list_timezones():
+    return TIMEZONES
+
+
+@api.get("/holidays")
+async def list_holidays(user: dict = Depends(get_current_user)):
+    """Indian national holidays — virtual events (not in DB, read-only)."""
+    out = []
+    for h in INDIAN_HOLIDAYS_2026:
+        out.append({
+            "id": f"holiday-{h['date']}",
+            "user_id": user["id"],
+            "title": h["title"],
+            "description": "Indian national holiday",
+            "category": "holiday",
+            "starts_at": f"{h['date']}T09:00:00+00:00",
+            "recurrence": "yearly",
+            "remind_before_minutes": 1440,
+            "done": False,
+            "completions": [],
+            "is_holiday": True,
+            "created_at": "",
+        })
+    return out
+
+
+@api.post("/feedback")
+async def submit_feedback(body: FeedbackRequest, user: dict = Depends(get_current_user)):
+    reply = body.reply_email or user["email"]
+    html = f"""
+    <div style="font-family:Manrope,Arial,sans-serif;background:#09090b;color:#f4f4f5;padding:32px;border-radius:6px;">
+      <p style="font-family:monospace;font-size:11px;letter-spacing:2px;color:#52525b;text-transform:uppercase;margin:0 0 8px;">OmniDay feedback</p>
+      <h2 style="font-size:20px;margin:0 0 12px;color:#f4f4f5;">From {user.get('name', 'user')} &lt;{user['email']}&gt;</h2>
+      <p style="color:#a1a1aa;white-space:pre-wrap;line-height:1.6;">{body.message}</p>
+      <p style="font-family:monospace;color:#D94825;font-size:12px;margin-top:16px;">reply to: {reply}</p>
+    </div>
+    """
+    result = await send_email(FEEDBACK_TO_EMAIL, f"OmniDay feedback from {user['email']}", html)
+    await db.feedback.insert_one({
+        "user_id": user["id"],
+        "user_email": user["email"],
+        "message": body.message,
+        "reply_email": reply,
+        "delivered": bool(result),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    return {"ok": True, "delivered": bool(result), "to": FEEDBACK_TO_EMAIL}
+
+
+@api.post("/invite")
+async def invite_friend(body: InviteRequest, user: dict = Depends(get_current_user)):
+    invite_link = f"{FRONTEND_URL}/signup?ref={user['id']}"
+    bday_line = (
+        f"<p style='color:#a1a1aa;'>Add my birthday: <strong style='color:#D94825;'>{body.birthday_iso}</strong></p>"
+        if body.birthday_iso
+        else ""
+    )
+    html = f"""
+    <div style="font-family:Manrope,Arial,sans-serif;background:#09090b;color:#f4f4f5;padding:32px;border-radius:6px;">
+      <p style="font-family:monospace;font-size:11px;letter-spacing:2px;color:#52525b;text-transform:uppercase;margin:0 0 8px;">OmniDay invite</p>
+      <h2 style="font-size:22px;margin:0 0 12px;color:#f4f4f5;">{user.get('name','A friend')} invited you to OmniDay</h2>
+      <p style="color:#a1a1aa;line-height:1.6;">Never forget a birthday, meeting, or habit again. OmniDay reminds you in plain English.</p>
+      {bday_line}
+      <p style="margin:24px 0;">
+        <a href="{invite_link}" style="background:#D94825;color:#fff;padding:12px 20px;text-decoration:none;border-radius:4px;font-weight:600;">Join OmniDay</a>
+      </p>
+    </div>
+    """
+    result = await send_email(body.friend_email, f"{user.get('name','A friend')} invited you to OmniDay", html)
+    await db.invites.insert_one({
+        "from_user_id": user["id"],
+        "to_email": body.friend_email.lower(),
+        "birthday_iso": body.birthday_iso,
+        "delivered": bool(result),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    return {"ok": True, "delivered": bool(result)}
 
 
 # ============ Events Routes ============

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Trash2, Edit3, Check, CalendarDays, Cake, Briefcase, Plane, Target, Repeat, Sparkles, CheckSquare } from "lucide-react";
+import { Trash2, Edit3, Check, CalendarDays, Cake, Briefcase, Plane, Target, Repeat, Sparkles, CheckSquare, Flag } from "lucide-react";
 
 const ICONS = {
     birthday: Cake,
@@ -8,6 +8,7 @@ const ICONS = {
     goal: Target,
     task: CheckSquare,
     habit: Repeat,
+    holiday: Flag,
     custom: Sparkles,
 };
 

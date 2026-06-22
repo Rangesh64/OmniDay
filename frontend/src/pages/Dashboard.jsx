@@ -9,7 +9,8 @@ import AIInput from "@/components/AIInput";
 import EventModal from "@/components/EventModal";
 import CalendarView from "@/components/CalendarView";
 import NotificationBell from "@/components/NotificationBell";
-import { Plus, Bell, List, CalendarDays } from "lucide-react";
+import SettingsModal from "@/components/SettingsModal";
+import { Plus, Bell, List, CalendarDays, Settings } from "lucide-react";
 
 export default function Dashboard() {
     const { user } = useAuth();
@@ -20,6 +21,8 @@ export default function Dashboard() {
     const [prefill, setPrefill] = useState(null);
     const [pushAsked, setPushAsked] = useState(false);
     const [view, setView] = useState("timeline"); // timeline | calendar
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [holidays, setHolidays] = useState([]);
 
     const load = useCallback(async () => {
         try {
@@ -78,15 +81,17 @@ export default function Dashboard() {
     }, [events]);
 
     const filtered = useMemo(() => {
-        if (filter === "all") return events;
+        const all = [...events, ...holidays];
+        if (filter === "all") return all;
         if (filter === "today") {
             const today = new Date().toDateString();
-            return events.filter((e) => new Date(e.starts_at).toDateString() === today);
+            return all.filter((e) => new Date(e.starts_at).toDateString() === today);
         }
-        if (filter === "habits") return events.filter((e) => e.category === "habit");
-        if (filter === "upcoming") return events.filter((e) => new Date(e.starts_at) >= new Date());
-        return events.filter((e) => e.category === filter);
-    }, [events, filter]);
+        if (filter === "habits") return all.filter((e) => e.category === "habit");
+        if (filter === "upcoming") return all.filter((e) => new Date(e.starts_at) >= new Date());
+        if (filter === "holiday") return holidays;
+        return all.filter((e) => e.category === filter);
+    }, [events, holidays, filter]);
 
     const counts = useMemo(() => {
         const c = {};
@@ -167,6 +172,7 @@ export default function Dashboard() {
                 setFilter={setFilter}
                 counts={counts}
                 onEnablePush={enablePush}
+                onOpenSettings={() => setSettingsOpen(true)}
             />
 
             <main className="flex-1 min-w-0">
@@ -209,6 +215,13 @@ export default function Dashboard() {
                             </button>
                         </div>
                         <NotificationBell />
+                        <button
+                            onClick={() => setSettingsOpen(true)}
+                            data-testid="open-settings-button"
+                            className="text-xs text-zinc-500 hover:text-zinc-100 transition font-mono px-3 py-2 border border-zinc-900 rounded-sm flex items-center gap-2"
+                        >
+                            <Settings className="w-3 h-3" /> settings
+                        </button>
                         <button
                             onClick={enablePush}
                             className="text-xs text-zinc-500 hover:text-zinc-100 transition font-mono px-3 py-2 border border-zinc-900 rounded-sm flex items-center gap-2"
@@ -276,6 +289,7 @@ export default function Dashboard() {
                 editing={editing}
                 prefill={prefill}
             />
+            <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
         </div>
     );
 }
