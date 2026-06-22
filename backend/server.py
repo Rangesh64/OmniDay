@@ -628,7 +628,11 @@ def _next_occurrence(starts_at_iso: str, recurrence: str, now: datetime) -> Opti
 async def reminder_tick():
     now = datetime.now(timezone.utc)
     horizon = now + timedelta(minutes=2)
-    cursor = db.events.find({"done": {"$ne": True}})
+    cursor = db.events.find(
+        {"done": {"$ne": True}},
+        {"_id": 1, "user_id": 1, "title": 1, "description": 1, "starts_at": 1,
+         "recurrence": 1, "remind_before_minutes": 1},
+    ).limit(1000)
     async for ev in cursor:
         occ = _next_occurrence(ev.get("starts_at", ""), ev.get("recurrence", "none"), now)
         if not occ:
@@ -668,7 +672,7 @@ app.include_router(api)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[FRONTEND_URL],
+    allow_origins=CORS_ORIGINS if CORS_ORIGINS != ["*"] else ["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
