@@ -1,0 +1,108 @@
+{
+  "theme": "dark",
+  "archetype": "Archetype 5: Luxury & Precision (Dark Mode)",
+  "emotional_tone": "Premium, deep, mysterious, highly precise, and aesthetic. Feels like a high-end mechanical watch mixed with a modern control room. Avoids generic SaaS 'blue/purple'.",
+  "colors": {
+    "background": {
+      "main": "#09090B",
+      "surface": "#121214",
+      "surface_glass": "rgba(9, 9, 11, 0.7)"
+    },
+    "text": {
+      "primary": "#F4F4F5",
+      "secondary": "#A1A1AA",
+      "tertiary": "#52525B",
+      "disabled": "#3F3F46"
+    },
+    "brand_accents": {
+      "primary": "#D94825",
+      "primary_hover": "#EF5A35",
+      "primary_glow": "rgba(217, 72, 37, 0.4)",
+      "timeline_node": "#E5E5E5",
+      "habit_heat": [
+        "rgba(217, 72, 37, 0.1)",
+        "rgba(217, 72, 37, 0.4)",
+        "rgba(217, 72, 37, 0.7)",
+        "rgba(217, 72, 37, 1.0)"
+      ]
+    },
+    "borders": {
+      "default": "#27272A",
+      "glass": "rgba(255, 255, 255, 0.08)"
+    }
+  },
+  "typography": {
+    "font_families": {
+      "headings": "Cabinet Grotesk, sans-serif",
+      "body": "Manrope, sans-serif",
+      "numbers_and_data": "JetBrains Mono, monospace"
+    },
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tighter font-medium text-zinc-100",
+      "h2": "text-2xl sm:text-3xl tracking-tight font-medium text-zinc-100",
+      "h3": "text-lg sm:text-xl tracking-tight font-medium text-zinc-200",
+      "body": "text-sm sm:text-base leading-relaxed text-zinc-400 font-body",
+      "data_labels": "text-xs tracking-[0.15em] uppercase font-mono text-zinc-500",
+      "timestamps": "text-sm font-mono text-zinc-300"
+    },
+    "rules": [
+      "Never use Inter or generic sans for headings.",
+      "All times, dates, and streak numbers must use JetBrains Mono.",
+      "Section overlines must be heavily tracked uppercase."
+    ]
+  },
+  "layout": {
+    "spacing_scale": "Generous on landing pages (py-24, gap-12), dense on the dashboard (p-4, gap-4).",
+    "dashboard_grid": "The 'Control Room' protocol. Dense. grid-cols-1 md:grid-cols-12. Sidebar spans 3, Main Timeline spans 6, Habit Heatmap spans 3.",
+    "surfaces": {
+      "cards": "Flat solid background (#121214) with sharp 1px border (#27272A). Minimal to no drop shadow. Max border-radius of 6px (rounded-md).",
+      "glass_panels": "For AI input floating bar and sticky navs: backdrop-blur-2xl bg-zinc-950/70 border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.4)].",
+      "borders": "Use the 'Technical Grid' look for data. border-collapse on lists, subtle right/bottom borders to separate widgets instead of distinct isolated cards."
+    }
+  },
+  "components": {
+    "ai_input": "Floating 'Command Palette' style input at the bottom of the dashboard. Glassmorphism panel. Input text in Manrope, parsed entities highlighted in JetBrains Mono with Rust color.",
+    "timeline": "Vertical axis with subtle glowing nodes. Current time indicator is a glowing horizontal Rust (#D94825) line.",
+    "habit_tracker": "Minimalist heatmap grid (like GitHub contributions but sleek). Use the brand_accents.habit_heat scale.",
+    "buttons": "Primary: Solid Rust (#D94825) with white text, no border radius (rounded-none) or very slight (rounded-sm). Hover: slightly lighter Rust. Secondary: Transparent with zinc-800 border and zinc-300 text. All buttons MUST explicitly set hover text color.",
+    "navigation": "Sidebar on desktop with dense, low-contrast links that brighten to white on hover. Bottom tab bar on mobile.",
+    "forms": "Use Shadcn UI forms but override inputs to have bg-zinc-900, border-zinc-800, focus:border-rust/50 focus:ring-1 focus:ring-rust/30."
+  },
+  "motion": {
+    "transitions": "Fast, precise, snappy. 150ms to 200ms ease-out.",
+    "hover_states": "Cards lift slightly (-translate-y-0.5) with border color changing from zinc-800 to zinc-600.",
+    "loading": "Use an ASCII-style spinner or a minimalist glowing line tracer instead of a standard circular spinner.",
+    "timeline_reveal": "Staggered fade-up for events as they come into view."
+  },
+  "icons_assets": {
+    "library": "lucide-react",
+    "style": "Thin stroke width (1.5), size 16px to 20px. Keep icons minimal and functional."
+  },
+  "image_urls": [
+    {
+      "category": "hero_background_texture",
+      "url": "https://images.pexels.com/photos/9665187/pexels-photo-9665187.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Dark cinematic dust particles. Use as a very low opacity (10-15%) overlay behind the landing page hero section to break the flat digital feel.",
+      "placement": "Landing page background container with absolute positioning and mix-blend-screen."
+    },
+    {
+      "category": "landing_workspace_mood",
+      "url": "https://images.unsplash.com/photo-1510519138101-570d1dca3d66?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NDh8MHwxfHNlYXJjaHwzfHxhZXN0aGV0aWMlMjB3b3Jrc3BhY2UlMjBkZXNrJTIwZGFyayUyMG1vb2R5fGVufDB8fHx8MTc4MjExMDA0Mnww&ixlib=rb-4.1.0&q=85",
+      "description": "Dark, moody aesthetic workspace. Use for the 'Why us?' or 'Professional setup' section on the landing page.",
+      "placement": "Feature section side image."
+    }
+  ],
+  "accessibility": {
+    "contrast": "Ensure Rust text (#D94825) against #09090B meets minimum 4.5:1. If not, use lighter Rust (#EF5A35) for text/icons and standard Rust for backgrounds.",
+    "testing": "All interactive elements (buttons, inputs, timeline nodes, habit toggles) MUST include role-based data-testid attributes (e.g., data-testid='ai-event-input', data-testid='habit-toggle-water')."
+  },
+  "instructions_to_main_agent": [
+    "You must build a hybrid app: a marketing landing page and a SaaS dashboard.",
+    "For the landing page: Do NOT use Shadcn section/card wrappers. Use raw HTML/Tailwind for overlapping, asymmetric grids, and massive text scales. Apply the 'hero_background_texture' as a subtle noise layer.",
+    "For the Dashboard: Use the 'Control Room' grid layout. Build a dense, highly functional 3-column layout (Navigation, Timeline, Habits/Summary).",
+    "Install the required fonts via Google Fonts in index.css: Cabinet Grotesk, Manrope, and JetBrains Mono.",
+    "Override default Tailwind config to include the Rust primary colors and the specific font families.",
+    "For the calendar and timeline logic, use standard JS date manipulation or a lightweight library like date-fns.",
+    "The AI Input must be a prominent, floating bar on the dashboard, looking like a developer's command palette."
+  ]
+}
