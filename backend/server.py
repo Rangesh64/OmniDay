@@ -399,7 +399,7 @@ async def ai_parse(body: AIParseRequest, user: dict = Depends(get_current_user))
 # ============ Health ============
 @api.get("/")
 async def root():
-    return {"status": "ok", "app": "Cadence"}
+    return {"status": "ok", "app": "OmniDay"}
 
 
 app.include_router(api)

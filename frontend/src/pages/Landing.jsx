@@ -25,7 +25,7 @@ export default function Landing() {
                             <span className="font-mono text-[10px] font-bold text-white">C</span>
                         </div>
                         <span className="font-display text-base tracking-tight font-semibold">
-                            Cadence
+                            OmniDay
                         </span>
                     </Link>
                     <nav className="hidden md:flex items-center gap-8 text-sm text-zinc-400 font-body">
@@ -105,7 +105,7 @@ export default function Landing() {
                             style={{ animationDelay: "180ms" }}
                         >
                             <p className="text-zinc-400 font-body text-base leading-relaxed mb-6">
-                                Cadence is a precision-engineered reminder system for birthdays,
+                                OmniDay is a precision-engineered reminder system for birthdays,
                                 meetings, travel, goals and daily habits — all parsed from plain
                                 English by a sharp AI.
                             </p>
@@ -176,7 +176,7 @@ export default function Landing() {
                     </div>
                     <div className="col-span-12 md:col-span-7 md:pl-12">
                         <p className="text-zinc-400 text-base leading-relaxed">
-                            Built for people whose calendars are a wreck — Cadence collapses
+                            Built for people whose calendars are a wreck — OmniDay collapses
                             scheduling, recurring habits and last-minute reminders into one
                             terminal-precise interface.
                         </p>
@@ -188,12 +188,12 @@ export default function Landing() {
                         {
                             icon: Sparkles,
                             t: "AI Capture",
-                            d: "Type \"remind me about mom's birthday march 5\" — Cadence parses date, category, and recurrence instantly.",
+                            d: "Type \"remind me about mom's birthday march 5\" — OmniDay parses date, category, and recurrence instantly.",
                         },
                         {
                             icon: Repeat,
                             t: "Recurring Habits",
-                            d: "Drink 4L water. 10k steps. Save $200. Whatever your loop, Cadence tracks streaks like a coach.",
+                            d: "Drink 4L water. 10k steps. Save $200. Whatever your loop, OmniDay tracks streaks like a coach.",
                         },
                         {
                             icon: Bell,
@@ -243,7 +243,7 @@ export default function Landing() {
                         <span className="text-rust">It schedules like a machine.</span>
                     </h2>
                     <p className="text-zinc-400 mb-8 leading-relaxed">
-                        Cadence runs Claude Sonnet 4.5 under the hood. Drop a sentence, it
+                        OmniDay runs Claude Sonnet 4.5 under the hood. Drop a sentence, it
                         extracts the date, picks the right category, and sets recurrence —
                         instantly.
                     </p>
@@ -302,7 +302,7 @@ export default function Landing() {
 
             <footer className="border-t border-zinc-900 py-8">
                 <div className="max-w-[1400px] mx-auto px-6 lg:px-12 flex justify-between items-center text-xs text-zinc-600 font-mono">
-                    <span>© 2026 CADENCE</span>
+                    <span>© 2026 OMNIDAY</span>
                     <span>BUILT FOR THE FORGETFUL</span>
                 </div>
             </footer>

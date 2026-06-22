@@ -23,7 +23,7 @@ export default function Login() {
             <div className="hidden lg:flex flex-1 bg-[#09090B] grid-texture relative items-end p-12">
                 <div className="relative z-10">
                     <Link to="/" className="font-display text-2xl tracking-tight font-semibold">
-                        Cadence<span className="text-rust">.</span>
+                        OmniDay<span className="text-rust">.</span>
                     </Link>
                     <p className="overline mt-12 mb-4">/welcome_back</p>
                     <h2 className="font-display text-5xl tracking-tighter max-w-md">
@@ -42,7 +42,7 @@ export default function Login() {
             <div className="flex-1 bg-[#0c0c0e] flex items-center justify-center px-6 py-12">
                 <div className="w-full max-w-sm">
                     <Link to="/" className="lg:hidden font-display text-2xl mb-12 inline-block">
-                        Cadence<span className="text-rust">.</span>
+                        OmniDay<span className="text-rust">.</span>
                     </Link>
                     <p className="overline mb-3">004 · sign in</p>
                     <h1 className="font-display text-3xl mb-8 tracking-tight">Welcome back</h1>

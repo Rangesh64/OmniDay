@@ -40,7 +40,7 @@ export default function Sidebar({ filter, setFilter, counts, user }) {
                     <span className="font-mono text-[10px] font-bold text-white">C</span>
                 </div>
                 <span className="font-display text-base font-semibold tracking-tight">
-                    Cadence
+                    OmniDay
                 </span>
             </Link>
 

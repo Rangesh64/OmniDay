@@ -58,7 +58,7 @@ export default function Dashboard() {
                     });
                     if (Notification.permission === "granted") {
                         try {
-                            new Notification("Cadence reminder", {
+                            new Notification("OmniDay reminder", {
                                 body: `${e.title} — ${new Date(e.starts_at).toLocaleString()}`,
                                 icon: "/favicon.ico",
                             });
