@@ -5,6 +5,7 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
 import os
+import asyncio
 import logging
 import secrets
 import json
@@ -15,6 +16,8 @@ from contextlib import asynccontextmanager
 
 import bcrypt
 import jwt as pyjwt
+import resend
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from bson import ObjectId
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, status
 from fastapi.responses import JSONResponse
@@ -30,6 +33,10 @@ JWT_SECRET = os.environ["JWT_SECRET"]
 EMERGENT_LLM_KEY = os.environ["EMERGENT_LLM_KEY"]
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
 CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "*").split(",")
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
+SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "onboarding@resend.dev")
+if RESEND_API_KEY:
+    resend.api_key = RESEND_API_KEY
 
 mongo_url = os.environ["MONGO_URL"]
 client = AsyncIOMotorClient(mongo_url)
@@ -165,8 +172,15 @@ class AIParseRequest(BaseModel):
 async def lifespan(app: FastAPI):
     await db.users.create_index("email", unique=True)
     await db.events.create_index([("user_id", 1), ("starts_at", 1)])
+    await db.notifications.create_index([("user_id", 1), ("fire_at", -1)])
+    await db.notifications.create_index("dedupe_key", unique=True)
     await seed_admin()
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(reminder_tick, "interval", seconds=30, id="reminder_tick", max_instances=1)
+    scheduler.start()
+    app.state.scheduler = scheduler
     yield
+    scheduler.shutdown(wait=False)
     client.close()
 
 
@@ -399,7 +413,137 @@ async def ai_parse(body: AIParseRequest, user: dict = Depends(get_current_user))
 # ============ Health ============
 @api.get("/")
 async def root():
-    return {"status": "ok", "app": "OmniDay"}
+    return {"status": "ok", "app": "OmniDay", "email_enabled": bool(RESEND_API_KEY)}
+
+
+# ============ Notifications ============
+@api.get("/notifications")
+async def list_notifications(user: dict = Depends(get_current_user)):
+    cursor = db.notifications.find({"user_id": user["id"]}).sort("fire_at", -1).limit(100)
+    docs = await cursor.to_list(length=100)
+    return [
+        {
+            "id": str(d["_id"]),
+            "title": d.get("title", ""),
+            "body": d.get("body", ""),
+            "fire_at": d.get("fire_at"),
+            "read": d.get("read", False),
+            "event_id": d.get("event_id"),
+        }
+        for d in docs
+    ]
+
+
+@api.post("/notifications/{nid}/read")
+async def mark_read(nid: str, user: dict = Depends(get_current_user)):
+    try:
+        oid = ObjectId(nid)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid id")
+    await db.notifications.update_one(
+        {"_id": oid, "user_id": user["id"]}, {"$set": {"read": True}}
+    )
+    return {"ok": True}
+
+
+@api.post("/notifications/read-all")
+async def mark_all_read(user: dict = Depends(get_current_user)):
+    await db.notifications.update_many({"user_id": user["id"]}, {"$set": {"read": True}})
+    return {"ok": True}
+
+
+# ============ Email helper ============
+async def send_email(to: str, subject: str, html: str):
+    if not RESEND_API_KEY:
+        logger.info(f"[email disabled] would send to {to}: {subject}")
+        return None
+    try:
+        params = {"from": SENDER_EMAIL, "to": [to], "subject": subject, "html": html}
+        return await asyncio.to_thread(resend.Emails.send, params)
+    except Exception as e:
+        logger.error(f"Email send failed: {e}")
+        return None
+
+
+# ============ Reminder Scheduler ============
+def _next_occurrence(starts_at_iso: str, recurrence: str, now: datetime) -> Optional[datetime]:
+    try:
+        base = datetime.fromisoformat(starts_at_iso.replace("Z", "+00:00"))
+    except Exception:
+        return None
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=timezone.utc)
+    if recurrence == "none":
+        return base
+    if recurrence == "daily":
+        d = base
+        while d < now - timedelta(minutes=2):
+            d += timedelta(days=1)
+        return d
+    if recurrence == "weekly":
+        d = base
+        while d < now - timedelta(minutes=2):
+            d += timedelta(days=7)
+        return d
+    if recurrence == "monthly":
+        d = base
+        while d < now - timedelta(minutes=2):
+            month = d.month + 1
+            year = d.year + (month - 1) // 12
+            month = ((month - 1) % 12) + 1
+            try:
+                d = d.replace(year=year, month=month)
+            except ValueError:
+                d = d.replace(year=year, month=month, day=28)
+        return d
+    if recurrence == "yearly":
+        d = base
+        while d < now - timedelta(minutes=2):
+            try:
+                d = d.replace(year=d.year + 1)
+            except ValueError:
+                d = d.replace(year=d.year + 1, day=28)
+        return d
+    return base
+
+
+async def reminder_tick():
+    now = datetime.now(timezone.utc)
+    horizon = now + timedelta(minutes=2)
+    cursor = db.events.find({"done": {"$ne": True}})
+    async for ev in cursor:
+        occ = _next_occurrence(ev.get("starts_at", ""), ev.get("recurrence", "none"), now)
+        if not occ:
+            continue
+        fire_at = occ - timedelta(minutes=int(ev.get("remind_before_minutes", 0) or 0))
+        if not (now - timedelta(minutes=2) <= fire_at <= horizon):
+            continue
+        dedupe = f"{ev['_id']}:{occ.date().isoformat()}"
+        try:
+            await db.notifications.insert_one({
+                "user_id": ev["user_id"],
+                "event_id": str(ev["_id"]),
+                "title": ev.get("title", "Reminder"),
+                "body": ev.get("description", ""),
+                "fire_at": fire_at.isoformat(),
+                "occurs_at": occ.isoformat(),
+                "read": False,
+                "dedupe_key": dedupe,
+                "created_at": now.isoformat(),
+            })
+        except Exception:
+            continue  # already exists
+        user = await db.users.find_one({"_id": ObjectId(ev["user_id"])})
+        if user and user.get("email"):
+            html = f"""
+            <div style="font-family:Manrope,Arial,sans-serif;background:#09090b;color:#f4f4f5;padding:32px;border-radius:6px;">
+              <p style="font-family:monospace;font-size:11px;letter-spacing:2px;color:#52525b;text-transform:uppercase;margin:0 0 8px;">OmniDay reminder</p>
+              <h2 style="font-size:24px;margin:0 0 16px;color:#f4f4f5;">{ev.get('title', '')}</h2>
+              <p style="color:#a1a1aa;margin:0 0 16px;">{ev.get('description', '')}</p>
+              <p style="font-family:monospace;color:#D94825;font-size:14px;">{occ.strftime('%A, %B %d · %H:%M UTC')}</p>
+            </div>
+            """
+            await send_email(user["email"], f"⏰ {ev.get('title', 'Reminder')}", html)
 
 
 app.include_router(api)

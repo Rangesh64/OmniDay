@@ -7,7 +7,9 @@ import Timeline from "@/components/Timeline";
 import HabitTracker from "@/components/HabitTracker";
 import AIInput from "@/components/AIInput";
 import EventModal from "@/components/EventModal";
-import { Plus, Bell } from "lucide-react";
+import CalendarView from "@/components/CalendarView";
+import NotificationBell from "@/components/NotificationBell";
+import { Plus, Bell, List, CalendarDays } from "lucide-react";
 
 export default function Dashboard() {
     const { user } = useAuth();
@@ -17,6 +19,7 @@ export default function Dashboard() {
     const [editing, setEditing] = useState(null);
     const [prefill, setPrefill] = useState(null);
     const [pushAsked, setPushAsked] = useState(false);
+    const [view, setView] = useState("timeline"); // timeline | calendar
 
     const load = useCallback(async () => {
         try {
@@ -146,6 +149,16 @@ export default function Dashboard() {
         else toast.error("Permission denied");
     };
 
+    const handleReschedule = async (id, newIso) => {
+        try {
+            const { data } = await api.patch(`/events/${id}`, { starts_at: newIso });
+            setEvents((prev) => prev.map((e) => (e.id === id ? data : e)));
+            toast.success("Rescheduled");
+        } catch (e) {
+            toast.error(extractError(e));
+        }
+    };
+
     return (
         <div className="min-h-screen bg-[#09090B] text-zinc-100 flex">
             <Sidebar
@@ -171,6 +184,31 @@ export default function Dashboard() {
                         </p>
                     </div>
                     <div className="flex items-center gap-3">
+                        <div className="hidden md:flex items-center border border-zinc-900 rounded-sm">
+                            <button
+                                onClick={() => setView("timeline")}
+                                data-testid="view-timeline-button"
+                                className={`px-3 py-2 text-xs font-mono inline-flex items-center gap-1.5 transition ${
+                                    view === "timeline"
+                                        ? "bg-zinc-900 text-zinc-100"
+                                        : "text-zinc-500 hover:text-zinc-200"
+                                }`}
+                            >
+                                <List className="w-3 h-3" /> timeline
+                            </button>
+                            <button
+                                onClick={() => setView("calendar")}
+                                data-testid="view-calendar-button"
+                                className={`px-3 py-2 text-xs font-mono inline-flex items-center gap-1.5 transition ${
+                                    view === "calendar"
+                                        ? "bg-zinc-900 text-zinc-100"
+                                        : "text-zinc-500 hover:text-zinc-200"
+                                }`}
+                            >
+                                <CalendarDays className="w-3 h-3" /> calendar
+                            </button>
+                        </div>
+                        <NotificationBell />
                         <button
                             onClick={enablePush}
                             className="text-xs text-zinc-500 hover:text-zinc-100 transition font-mono px-3 py-2 border border-zinc-900 rounded-sm flex items-center gap-2"
@@ -195,16 +233,28 @@ export default function Dashboard() {
                 <div className="grid grid-cols-12 gap-px bg-zinc-900 min-h-[calc(100vh-4rem)]">
                     {/* Timeline column */}
                     <div className="col-span-12 lg:col-span-8 bg-[#09090B] p-6 lg:p-10">
-                        <Timeline
-                            events={filtered}
-                            onEdit={(e) => {
-                                setEditing(e);
-                                setPrefill(null);
-                                setModalOpen(true);
-                            }}
-                            onDelete={handleDelete}
-                            onToggle={handleToggle}
-                        />
+                        {view === "timeline" ? (
+                            <Timeline
+                                events={filtered}
+                                onEdit={(e) => {
+                                    setEditing(e);
+                                    setPrefill(null);
+                                    setModalOpen(true);
+                                }}
+                                onDelete={handleDelete}
+                                onToggle={handleToggle}
+                            />
+                        ) : (
+                            <CalendarView
+                                events={filtered}
+                                onReschedule={handleReschedule}
+                                onEdit={(e) => {
+                                    setEditing(e);
+                                    setPrefill(null);
+                                    setModalOpen(true);
+                                }}
+                            />
+                        )}
                     </div>
                     {/* Habits column */}
                     <div className="col-span-12 lg:col-span-4 bg-[#0a0a0c] p-6 lg:p-8">
