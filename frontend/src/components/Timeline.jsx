@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { Trash2, Edit3, Check, CalendarDays, Cake, Briefcase, Plane, Target, Repeat, Sparkles, CheckSquare, Flag } from "lucide-react";
+import ShareButtons from "@/components/ShareButtons";
 
 const ICONS = {
     birthday: Cake,
@@ -158,6 +159,9 @@ export default function Timeline({ events, onEdit, onDelete, onToggle }) {
                                                         remind {e.remind_before_minutes}m before
                                                     </span>
                                                 </div>
+                                                {e.category === "birthday" && (
+                                                    <ShareButtons event={e} />
+                                                )}
                                             </div>
 
                                             <div className="opacity-0 group-hover:opacity-100 transition flex gap-1">

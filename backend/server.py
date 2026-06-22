@@ -138,6 +138,7 @@ class EventCreate(BaseModel):
     recurrence: Literal["none", "daily", "weekly", "monthly", "yearly"] = "none"
     remind_before_minutes: int = 60
     color: Optional[str] = None
+    contact: Optional[str] = ""  # phone / WhatsApp number for share buttons
 
 
 class EventUpdate(BaseModel):
@@ -148,6 +149,7 @@ class EventUpdate(BaseModel):
     recurrence: Optional[str] = None
     remind_before_minutes: Optional[int] = None
     done: Optional[bool] = None
+    contact: Optional[str] = None
 
 
 class EventOut(BaseModel):
@@ -163,6 +165,7 @@ class EventOut(BaseModel):
     done: bool = False
     created_at: str
     completions: List[str] = []  # For habits — ISO dates of completion
+    contact: str = ""
 
 
 class AIParseRequest(BaseModel):
@@ -378,6 +381,7 @@ def event_to_out(doc: dict) -> dict:
         "done": doc.get("done", False),
         "created_at": doc.get("created_at", ""),
         "completions": doc.get("completions", []),
+        "contact": doc.get("contact", ""),
     }
 
 
@@ -393,6 +397,7 @@ async def create_event(body: EventCreate, user: dict = Depends(get_current_user)
         "remind_before_minutes": body.remind_before_minutes,
         "done": False,
         "completions": [],
+        "contact": (body.contact or "").strip(),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     result = await db.events.insert_one(doc)

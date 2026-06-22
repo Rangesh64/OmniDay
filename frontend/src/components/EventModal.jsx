@@ -20,6 +20,7 @@ export default function EventModal({ open, onClose, onSubmit, editing, prefill }
         starts_at: "",
         recurrence: "none",
         remind_before_minutes: 60,
+        contact: "",
     });
 
     useEffect(() => {
@@ -32,6 +33,7 @@ export default function EventModal({ open, onClose, onSubmit, editing, prefill }
                 starts_at: toLocalInput(editing.starts_at),
                 recurrence: editing.recurrence || "none",
                 remind_before_minutes: editing.remind_before_minutes ?? 60,
+                contact: editing.contact || "",
             });
         } else if (prefill) {
             setForm({
@@ -41,6 +43,7 @@ export default function EventModal({ open, onClose, onSubmit, editing, prefill }
                 starts_at: toLocalInput(prefill.starts_at) || toLocalInput(new Date().toISOString()),
                 recurrence: prefill.recurrence || "none",
                 remind_before_minutes: prefill.remind_before_minutes ?? 60,
+                contact: prefill.contact || "",
             });
         } else {
             const d = new Date();
@@ -53,6 +56,7 @@ export default function EventModal({ open, onClose, onSubmit, editing, prefill }
                 starts_at: toLocalInput(d.toISOString()),
                 recurrence: "none",
                 remind_before_minutes: 60,
+                contact: "",
             });
         }
     }, [open, editing, prefill]);
@@ -70,6 +74,7 @@ export default function EventModal({ open, onClose, onSubmit, editing, prefill }
             starts_at: iso,
             recurrence: form.recurrence,
             remind_before_minutes: parseInt(form.remind_before_minutes, 10) || 0,
+            contact: (form.contact || "").trim(),
         });
     };
 
@@ -170,6 +175,18 @@ export default function EventModal({ open, onClose, onSubmit, editing, prefill }
                                 setForm({ ...form, remind_before_minutes: e.target.value })
                             }
                             className="w-full bg-zinc-900 border border-zinc-800 rounded-sm px-3 py-2 outline-none text-sm font-mono"
+                        />
+                    </div>
+
+                    <div>
+                        <label className="overline block mb-2">contact · phone (for WhatsApp/Call)</label>
+                        <input
+                            data-testid="modal-contact-input"
+                            type="tel"
+                            value={form.contact}
+                            onChange={(e) => setForm({ ...form, contact: e.target.value })}
+                            placeholder="+91 98765 43210"
+                            className="w-full bg-zinc-900 border border-zinc-800 focus:border-rust/50 focus:ring-1 focus:ring-rust/30 rounded-sm px-3 py-2 outline-none text-sm font-mono"
                         />
                     </div>
 
