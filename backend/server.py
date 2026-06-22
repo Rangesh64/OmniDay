@@ -633,6 +633,10 @@ async def reminder_tick():
         {"_id": 1, "user_id": 1, "title": 1, "description": 1, "starts_at": 1,
          "recurrence": 1, "remind_before_minutes": 1},
     ).limit(1000)
+
+    # Collect events that need firing
+    to_fire = []
+    user_ids = set()
     async for ev in cursor:
         occ = _next_occurrence(ev.get("starts_at", ""), ev.get("recurrence", "none"), now)
         if not occ:
@@ -640,6 +644,21 @@ async def reminder_tick():
         fire_at = occ - timedelta(minutes=int(ev.get("remind_before_minutes", 0) or 0))
         if not (now - timedelta(minutes=2) <= fire_at <= horizon):
             continue
+        to_fire.append((ev, occ, fire_at))
+        user_ids.add(ev["user_id"])
+
+    if not to_fire:
+        return
+
+    # Batch-fetch users (no more N+1)
+    users = {}
+    async for u in db.users.find(
+        {"_id": {"$in": [ObjectId(uid) for uid in user_ids]}},
+        {"_id": 1, "email": 1},
+    ):
+        users[str(u["_id"])] = u
+
+    for ev, occ, fire_at in to_fire:
         dedupe = f"{ev['_id']}:{occ.date().isoformat()}"
         try:
             await db.notifications.insert_one({
@@ -654,8 +673,8 @@ async def reminder_tick():
                 "created_at": now.isoformat(),
             })
         except Exception:
-            continue  # already exists
-        user = await db.users.find_one({"_id": ObjectId(ev["user_id"])})
+            continue
+        user = users.get(ev["user_id"])
         if user and user.get("email"):
             html = f"""
             <div style="font-family:Manrope,Arial,sans-serif;background:#09090b;color:#f4f4f5;padding:32px;border-radius:6px;">
