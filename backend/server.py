@@ -1,89 +1,414 @@
-from fastapi import FastAPI, APIRouter
 from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-import os
-import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
-
 
 ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+load_dotenv(ROOT_DIR / ".env")
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
+import os
+import logging
+import secrets
+import json
+import re
+from datetime import datetime, timezone, timedelta
+from typing import List, Optional, Literal
+from contextlib import asynccontextmanager
+
+import bcrypt
+import jwt as pyjwt
+from bson import ObjectId
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, EmailStr, ConfigDict
+from motor.motor_asyncio import AsyncIOMotorClient
+from starlette.middleware.cors import CORSMiddleware
+
+from emergentintegrations.llm.chat import LlmChat, UserMessage
+
+# ============ Config ============
+JWT_ALGORITHM = "HS256"
+JWT_SECRET = os.environ["JWT_SECRET"]
+EMERGENT_LLM_KEY = os.environ["EMERGENT_LLM_KEY"]
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
+CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "*").split(",")
+
+mongo_url = os.environ["MONGO_URL"]
 client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+db = client[os.environ["DB_NAME"]]
 
-# Create the main app without a prefix
-app = FastAPI()
-
-# Create a router with the /api prefix
-api_router = APIRouter(prefix="/api")
+# ============ Logging ============
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+logger = logging.getLogger("reminder")
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+# ============ Auth helpers ============
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
+def verify_password(plain: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    except Exception:
+        return False
+
+
+def create_access_token(user_id: str, email: str) -> str:
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "exp": datetime.now(timezone.utc) + timedelta(days=7),
+        "type": "access",
+    }
+    return pyjwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+async def get_current_user(request: Request) -> dict:
+    token = request.cookies.get("access_token")
+    if not token:
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            token = auth[7:]
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = pyjwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        if payload.get("type") != "access":
+            raise HTTPException(status_code=401, detail="Invalid token")
+        user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        user["id"] = str(user["_id"])
+        user.pop("_id", None)
+        user.pop("password_hash", None)
+        return user
+    except pyjwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except pyjwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+
+def set_auth_cookie(response: Response, token: str):
+    response.set_cookie(
+        key="access_token",
+        value=token,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        max_age=60 * 60 * 24 * 7,
+        path="/",
+    )
+
+
+# ============ Pydantic Models ============
+class UserRegister(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=6)
+    name: str = Field(min_length=1)
+
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class UserOut(BaseModel):
+    id: str
+    email: str
+    name: str
+
+
+CATEGORIES = ["birthday", "meeting", "travel", "goal", "task", "habit", "custom"]
+RECURRENCE = ["none", "daily", "weekly", "monthly", "yearly"]
+
+
+class EventCreate(BaseModel):
+    title: str
+    description: Optional[str] = ""
+    category: Literal["birthday", "meeting", "travel", "goal", "task", "habit", "custom"] = "custom"
+    starts_at: str  # ISO datetime
+    recurrence: Literal["none", "daily", "weekly", "monthly", "yearly"] = "none"
+    remind_before_minutes: int = 60
+    color: Optional[str] = None
+
+
+class EventUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    category: Optional[str] = None
+    starts_at: Optional[str] = None
+    recurrence: Optional[str] = None
+    remind_before_minutes: Optional[int] = None
+    done: Optional[bool] = None
+
+
+class EventOut(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    user_id: str
+    title: str
+    description: str = ""
+    category: str
+    starts_at: str
+    recurrence: str
+    remind_before_minutes: int
+    done: bool = False
+    created_at: str
+    completions: List[str] = []  # For habits — ISO dates of completion
+
+
+class AIParseRequest(BaseModel):
+    text: str
+
+
+# ============ App ============
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await db.users.create_index("email", unique=True)
+    await db.events.create_index([("user_id", 1), ("starts_at", 1)])
+    await seed_admin()
+    yield
+    client.close()
+
+
+app = FastAPI(lifespan=lifespan)
+api = APIRouter(prefix="/api")
+
+
+async def seed_admin():
+    admin_email = os.environ.get("ADMIN_EMAIL", "admin@reminder.app")
+    admin_password = os.environ.get("ADMIN_PASSWORD", "Admin@1234")
+    existing = await db.users.find_one({"email": admin_email})
+    if not existing:
+        await db.users.insert_one({
+            "email": admin_email,
+            "name": "Admin",
+            "password_hash": hash_password(admin_password),
+            "role": "admin",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        logger.info(f"Seeded admin user: {admin_email}")
+    elif not verify_password(admin_password, existing["password_hash"]):
+        await db.users.update_one(
+            {"email": admin_email},
+            {"$set": {"password_hash": hash_password(admin_password)}},
+        )
+
+
+# ============ Auth Routes ============
+@api.post("/auth/register")
+async def register(body: UserRegister, response: Response):
+    email = body.email.lower().strip()
+    if await db.users.find_one({"email": email}):
+        raise HTTPException(status_code=400, detail="Email already registered")
+    doc = {
+        "email": email,
+        "name": body.name.strip(),
+        "password_hash": hash_password(body.password),
+        "role": "user",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    result = await db.users.insert_one(doc)
+    user_id = str(result.inserted_id)
+    token = create_access_token(user_id, email)
+    set_auth_cookie(response, token)
+    return {"id": user_id, "email": email, "name": body.name, "token": token}
+
+
+@api.post("/auth/login")
+async def login(body: UserLogin, response: Response):
+    email = body.email.lower().strip()
+    user = await db.users.find_one({"email": email})
+    if not user or not verify_password(body.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    user_id = str(user["_id"])
+    token = create_access_token(user_id, email)
+    set_auth_cookie(response, token)
+    return {"id": user_id, "email": email, "name": user["name"], "token": token}
+
+
+@api.post("/auth/logout")
+async def logout(response: Response):
+    response.delete_cookie("access_token", path="/")
+    return {"ok": True}
+
+
+@api.get("/auth/me", response_model=UserOut)
+async def me(user: dict = Depends(get_current_user)):
+    return UserOut(id=user["id"], email=user["email"], name=user["name"])
+
+
+# ============ Events Routes ============
+def event_to_out(doc: dict) -> dict:
+    return {
+        "id": str(doc["_id"]),
+        "user_id": doc["user_id"],
+        "title": doc["title"],
+        "description": doc.get("description", ""),
+        "category": doc.get("category", "custom"),
+        "starts_at": doc["starts_at"],
+        "recurrence": doc.get("recurrence", "none"),
+        "remind_before_minutes": doc.get("remind_before_minutes", 60),
+        "done": doc.get("done", False),
+        "created_at": doc.get("created_at", ""),
+        "completions": doc.get("completions", []),
+    }
+
+
+@api.post("/events", response_model=EventOut)
+async def create_event(body: EventCreate, user: dict = Depends(get_current_user)):
+    doc = {
+        "user_id": user["id"],
+        "title": body.title.strip(),
+        "description": body.description or "",
+        "category": body.category,
+        "starts_at": body.starts_at,
+        "recurrence": body.recurrence,
+        "remind_before_minutes": body.remind_before_minutes,
+        "done": False,
+        "completions": [],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    result = await db.events.insert_one(doc)
+    doc["_id"] = result.inserted_id
+    return event_to_out(doc)
+
+
+@api.get("/events", response_model=List[EventOut])
+async def list_events(user: dict = Depends(get_current_user)):
+    cursor = db.events.find({"user_id": user["id"]}).sort("starts_at", 1)
+    docs = await cursor.to_list(length=500)
+    return [event_to_out(d) for d in docs]
+
+
+@api.patch("/events/{event_id}", response_model=EventOut)
+async def update_event(event_id: str, body: EventUpdate, user: dict = Depends(get_current_user)):
+    try:
+        oid = ObjectId(event_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid id")
+    update = {k: v for k, v in body.model_dump(exclude_none=True).items()}
+    if not update:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    result = await db.events.find_one_and_update(
+        {"_id": oid, "user_id": user["id"]},
+        {"$set": update},
+        return_document=True,
+    )
+    if not result:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return event_to_out(result)
+
+
+@api.delete("/events/{event_id}")
+async def delete_event(event_id: str, user: dict = Depends(get_current_user)):
+    try:
+        oid = ObjectId(event_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid id")
+    res = await db.events.delete_one({"_id": oid, "user_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return {"ok": True}
+
+
+@api.post("/events/{event_id}/complete", response_model=EventOut)
+async def complete_event(event_id: str, user: dict = Depends(get_current_user)):
+    """For habits — log a completion for today. For tasks — mark as done."""
+    try:
+        oid = ObjectId(event_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid id")
+    today = datetime.now(timezone.utc).date().isoformat()
+    event = await db.events.find_one({"_id": oid, "user_id": user["id"]})
+    if not event:
+        raise HTTPException(status_code=404, detail="Event not found")
+    if event.get("category") == "habit" or event.get("recurrence") != "none":
+        completions = set(event.get("completions", []))
+        if today in completions:
+            completions.discard(today)
+        else:
+            completions.add(today)
+        await db.events.update_one({"_id": oid}, {"$set": {"completions": sorted(completions)}})
+    else:
+        await db.events.update_one({"_id": oid}, {"$set": {"done": not event.get("done", False)}})
+    updated = await db.events.find_one({"_id": oid})
+    return event_to_out(updated)
+
+
+# ============ AI Parsing ============
+SYSTEM_PROMPT = """You are an expert event/reminder parser. Extract structured event data from natural language.
+
+Return ONLY valid JSON with these fields:
+- title (string, concise)
+- description (string, optional context)
+- category (one of: birthday, meeting, travel, goal, task, habit, custom)
+- starts_at (ISO 8601 datetime, use the current year if no year is given; pick a sensible time of day if none specified — default to 09:00 local)
+- recurrence (one of: none, daily, weekly, monthly, yearly)
+- remind_before_minutes (integer, default 60; for habits 0; for daily tasks 0; for birthdays 1440)
+
+Rules:
+- "Every day", "daily", "everyday" → recurrence: "daily", category: "habit" if it's a recurring action like drinking water, walking, etc.
+- Birthdays → recurrence: "yearly", category: "birthday"
+- Meetings → category: "meeting"
+- Travel/flight/trip → category: "travel"
+- Goal/target → category: "goal"
+- Default to category "task" for one-off actions.
+- Output JSON only. No prose, no markdown fences.
+"""
+
+
+@api.post("/ai/parse")
+async def ai_parse(body: AIParseRequest, user: dict = Depends(get_current_user)):
+    today = datetime.now(timezone.utc).strftime("%A, %B %d, %Y")
+    system = f"{SYSTEM_PROMPT}\n\nToday is {today}. The user's timezone is UTC."
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"parse-{user['id']}-{secrets.token_hex(4)}",
+        system_message=system,
+    ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+    try:
+        result = await chat.send_message(UserMessage(text=body.text))
+    except Exception as e:
+        logger.exception("AI parse failed")
+        raise HTTPException(status_code=502, detail=f"AI parse failed: {e}")
+
+    text = result if isinstance(result, str) else str(result)
+    # Strip code fences if any
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.MULTILINE)
+    # Find first JSON object
+    m = re.search(r"\{[\s\S]*\}", cleaned)
+    if not m:
+        raise HTTPException(status_code=500, detail="AI returned non-JSON response")
+    try:
+        parsed = json.loads(m.group(0))
+    except json.JSONDecodeError as e:
+        raise HTTPException(status_code=500, detail=f"AI JSON parse error: {e}")
+
+    # Normalize
+    parsed.setdefault("description", "")
+    parsed.setdefault("category", "custom")
+    parsed.setdefault("recurrence", "none")
+    parsed.setdefault("remind_before_minutes", 60)
+    if parsed.get("category") not in CATEGORIES:
+        parsed["category"] = "custom"
+    if parsed.get("recurrence") not in RECURRENCE:
+        parsed["recurrence"] = "none"
+    return parsed
+
+
+# ============ Health ============
+@api.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"status": "ok", "app": "Cadence"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
-
-# Include the router in the main app
-app.include_router(api_router)
+app.include_router(api)
 
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=[FRONTEND_URL],
     allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["*"],
 )
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
-
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()

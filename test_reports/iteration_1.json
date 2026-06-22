@@ -1,0 +1,30 @@
+{
+  "summary": "First-finish smoke testing for Cadence MVP. Backend: root, auth (login/me/unauth 401), event CRUD (create/list/patch/complete/delete), and AI parse (birthday + habit) all verified via cURL with bearer token. Frontend: landing renders Cadence hero & sections, /login flow signs in admin and redirects to /dashboard, dashboard renders sidebar/filters/timeline/habits/AI input, 'New' button opens EventModal (also auto-prefilled via AI suggestion chip), logout link present.",
+  "tested_scope": ["frontend", "backend", "auth", "integration"],
+  "passed": [
+    "GET /api/ -> 200 {status:ok, app:Cadence}",
+    "POST /api/auth/login admin -> 200, returns id/email/name/token + cookie",
+    "GET /api/auth/me with Bearer -> 200 returns user",
+    "GET /api/auth/me without auth -> 401 Not authenticated",
+    "POST /api/events (category=task) -> 200 returns event with id",
+    "PATCH /api/events/{id} -> 200 updates title",
+    "POST /api/events/{id}/complete -> 200 toggles done=true",
+    "DELETE /api/events/{id} -> 200 {ok:true}",
+    "POST /api/ai/parse 'mom birthday march 5' -> category=birthday, recurrence=yearly, starts_at 2027-03-05",
+    "POST /api/ai/parse 'drink 4L water every day 9am' -> category=habit, recurrence=daily",
+    "Frontend landing loads with hero, features, categories, AI sections",
+    "Login form authenticates admin@reminder.app and redirects to /dashboard",
+    "Dashboard renders Sidebar (All/Today/Upcoming/Birthdays/Meetings/Travel/Goals/Tasks/Habits/Custom), Timeline empty state, Habits panel, AI command bar with parse button & suggestion chips, header push/New buttons, user info & sign out"
+  ],
+  "failed": [],
+  "notes": [
+    "Pre-login 401s on /api/auth/me are expected (AuthContext probe on public pages); not a defect.",
+    "Backend event create requires category in {birthday,meeting,travel,goal,task,habit,custom}; 'work' is not allowed (initial cURL probe with 'work' returned 422 — expected behavior, no bug).",
+    "Did not exercise actual browser push permission prompt nor habit streak increment UI within the 5-min smoke pass; backend toggle endpoint verified.",
+    "/api/auth/logout cookie deletion not asserted via cURL header inspection (UI sign-out link present)."
+  ],
+  "action_items": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "retest_needed": false,
+  "full_testing_deferred": true
+}
